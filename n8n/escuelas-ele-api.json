@@ -1,0 +1,191 @@
+{
+  "name": "Escuelas ELE – API web",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Escuelas ELE – API web\nDevuelve a la web el contenido del Data Table `escuelas_ele` y permite borrar filas. Ambos webhooks usan la misma credencial **Header Auth** que el escáner.",
+        "width": 520,
+        "height": 180
+      },
+      "id": "b219987c-bff9-438b-a1f2-3b9a4aefed8c",
+      "name": "Nota: API",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "escuelas-ele/listar",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "fdb7aeea-290f-4170-a63c-e51169ed4537",
+      "name": "Webhook listar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "f5e0ca38-3e32-4162-ad26-a91a04ad021b"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "escuelas_ele"
+        },
+        "returnAll": true,
+        "orderBy": true,
+        "orderByColumn": "updatedAt",
+        "orderByDirection": "DESC"
+      },
+      "id": "58379899-4da0-4881-a9e7-c18da575464b",
+      "name": "Leer Data Table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "id": "72b34ae1-b589-4eb4-abbe-d7015137c419",
+      "name": "Responder listado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "escuelas-ele/borrar",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "578e86e4-c691-4d48-ae39-b05b952b742f",
+      "name": "Webhook borrar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        260
+      ],
+      "webhookId": "71f504bd-4cbc-4ea2-a62f-3c8d3c1753d6"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "deleteRows",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "escuelas_ele"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "url",
+              "condition": "eq",
+              "keyValue": "={{ $json.body.url }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3bd3eb7c-b507-4328-a574-e7997b5a86fb",
+      "name": "Borrar fila",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        240,
+        260
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true } }}",
+        "options": {}
+      },
+      "id": "b8b8f4f7-918f-4bd4-a212-f3fd8a669ee2",
+      "name": "Responder borrado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        260
+      ],
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Webhook listar": {
+      "main": [
+        [
+          {
+            "node": "Leer Data Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer Data Table": {
+      "main": [
+        [
+          {
+            "node": "Responder listado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook borrar": {
+      "main": [
+        [
+          {
+            "node": "Borrar fila",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Borrar fila": {
+      "main": [
+        [
+          {
+            "node": "Responder borrado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

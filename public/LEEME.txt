@@ -1,0 +1,2 @@
+Carpeta vacía a propósito: es la "raíz del documento" de Plesk.
+La interfaz está en /web y la sirve app.js solo tras iniciar sesión.

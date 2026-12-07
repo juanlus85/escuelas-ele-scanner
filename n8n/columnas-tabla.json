@@ -1,0 +1,138 @@
+[
+  {
+    "name": "url",
+    "type": "string"
+  },
+  {
+    "name": "dominio",
+    "type": "string"
+  },
+  {
+    "name": "estado",
+    "type": "string"
+  },
+  {
+    "name": "error",
+    "type": "string"
+  },
+  {
+    "name": "nombre_empresa",
+    "type": "string"
+  },
+  {
+    "name": "razon_social",
+    "type": "string"
+  },
+  {
+    "name": "cif_nif",
+    "type": "string"
+  },
+  {
+    "name": "direccion",
+    "type": "string"
+  },
+  {
+    "name": "ciudad",
+    "type": "string"
+  },
+  {
+    "name": "pais",
+    "type": "string"
+  },
+  {
+    "name": "email",
+    "type": "string"
+  },
+  {
+    "name": "telefono",
+    "type": "string"
+  },
+  {
+    "name": "acreditaciones",
+    "type": "string"
+  },
+  {
+    "name": "acreditado_cervantes",
+    "type": "string"
+  },
+  {
+    "name": "modalidad",
+    "type": "string"
+  },
+  {
+    "name": "tipos_cursos",
+    "type": "string"
+  },
+  {
+    "name": "preparacion_dele_siele",
+    "type": "string"
+  },
+  {
+    "name": "publico_objetivo",
+    "type": "string"
+  },
+  {
+    "name": "incluye_precios",
+    "type": "string"
+  },
+  {
+    "name": "precios",
+    "type": "string"
+  },
+  {
+    "name": "precio_desde",
+    "type": "number"
+  },
+  {
+    "name": "moneda",
+    "type": "string"
+  },
+  {
+    "name": "matricula",
+    "type": "string"
+  },
+  {
+    "name": "excursiones",
+    "type": "string"
+  },
+  {
+    "name": "actividades_culturales",
+    "type": "string"
+  },
+  {
+    "name": "alojamiento",
+    "type": "string"
+  },
+  {
+    "name": "alojamiento_tipos",
+    "type": "string"
+  },
+  {
+    "name": "otros_servicios",
+    "type": "string"
+  },
+  {
+    "name": "resumen",
+    "type": "string"
+  },
+  {
+    "name": "confianza",
+    "type": "string"
+  },
+  {
+    "name": "paginas_analizadas",
+    "type": "string"
+  },
+  {
+    "name": "lote",
+    "type": "string"
+  },
+  {
+    "name": "fecha_analisis",
+    "type": "string"
+  },
+  {
+    "name": "datos_json",
+    "type": "string"
+  }
+]

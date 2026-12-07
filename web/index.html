@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Escuelas ELE | Analizador</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">ñ</span>
+      <div>
+        <h1>Escuelas ELE</h1>
+        <p class="muted">Análisis de webs de escuelas de español con n8n + IA</p>
+      </div>
+    </div>
+    <form method="post" action="/logout"><button class="btn btn-ghost" type="submit">Salir</button></form>
+  </header>
+
+  <div id="aviso-n8n" class="banner banner-warn" hidden>
+    n8n no está configurado todavía. Revisa <code>N8N_BASE_URL</code> y <code>N8N_WEBHOOK_KEY</code> en el archivo <code>.env</code> del servidor.
+  </div>
+
+  <main class="layout">
+    <!-- Panel de entrada -->
+    <section class="panel">
+      <h2>Añadir escuelas</h2>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="texto" role="tab">URLs</button>
+        <button class="tab" data-tab="csv" role="tab">Archivo CSV</button>
+      </div>
+
+      <div class="tab-body" data-body="texto">
+        <label for="urls">Una URL por línea</label>
+        <textarea id="urls" rows="7" placeholder="https://www.escuela-ejemplo.es&#10;otraescuela.com"></textarea>
+      </div>
+
+      <div class="tab-body" data-body="csv" hidden>
+        <label for="csv" class="dropzone" id="dropzone">
+          <input id="csv" type="file" accept=".csv,.txt,text/csv,text/plain">
+          <strong>Elige o arrastra un CSV</strong>
+          <span class="muted">Se detectan las URLs de cualquier columna</span>
+        </label>
+        <p id="csv-info" class="muted small"></p>
+      </div>
+
+      <label class="check">
+        <input type="checkbox" id="usar-jina">
+        <span>Modo lector (Jina) para webs hechas con JavaScript (Wix, React…)</span>
+      </label>
+
+      <div class="row">
+        <span id="contador" class="muted small">0 URLs</span>
+        <button id="btn-enviar" class="btn btn-primary">Analizar</button>
+      </div>
+      <p id="msg-envio" class="small" hidden></p>
+
+      <div id="pendientes" class="pendientes" hidden>
+        <div class="pend-head">
+          <span class="spinner" aria-hidden="true"></span>
+          <strong id="pend-num">0</strong>&nbsp;webs en proceso
+          <button class="link" id="pend-toggle">ver</button>
+        </div>
+        <ul id="pend-lista" hidden></ul>
+      </div>
+
+      <details class="ayuda">
+        <summary>¿Cómo funciona?</summary>
+        <p>La web envía las URLs a n8n. Para cada escuela, n8n descarga la portada y hasta 7 páginas relevantes (precios, cursos, aviso legal, alojamiento, actividades…), y un modelo de IA extrae los datos según el prompt del workflow. El resultado se guarda en el Data Table <code>escuelas_ele</code> y aparece en la tabla de la derecha. Cada web tarda entre 30 y 90 segundos.</p>
+      </details>
+    </section>
+
+    <!-- Resultados -->
+    <section class="panel panel-wide">
+      <div class="results-head">
+        <h2>Resultados <span id="total" class="count"></span></h2>
+        <div class="actions">
+          <button id="btn-refrescar" class="btn btn-ghost">Actualizar</button>
+          <button id="btn-exportar" class="btn btn-ghost">Exportar CSV</button>
+        </div>
+      </div>
+
+      <div class="filters">
+        <input id="f-texto" type="search" placeholder="Buscar nombre, ciudad, acreditación…">
+        <select id="f-modalidad">
+          <option value="">Modalidad: todas</option>
+          <option value="presencial">Presencial</option>
+          <option value="online">Online</option>
+          <option value="ambas">Ambas</option>
+          <option value="no consta">No consta</option>
+        </select>
+        <select id="f-estado">
+          <option value="">Estado: todos</option>
+          <option value="ok">Analizadas</option>
+          <option value="error">Con error</option>
+          <option value="sin_contenido">Sin contenido</option>
+        </select>
+        <label class="check check-inline"><input type="checkbox" id="f-cervantes"> Acreditadas Cervantes</label>
+      </div>
+
+      <p id="msg-tabla" class="muted small"></p>
+      <div class="table-wrap">
+        <table id="tabla">
+          <thead>
+            <tr>
+              <th data-sort="nombre_empresa">Escuela</th>
+              <th data-sort="ciudad">Ubicación</th>
+              <th data-sort="modalidad">Modalidad</th>
+              <th data-sort="acreditaciones">Acreditaciones</th>
+              <th data-sort="precio_desde">Precios</th>
+              <th data-sort="excursiones">Excursiones</th>
+              <th data-sort="alojamiento">Alojamiento</th>
+              <th data-sort="fecha_analisis">Analizada</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Ficha de detalle -->
+  <div id="overlay" class="overlay" hidden></div>
+  <aside id="ficha" class="drawer" hidden aria-modal="true" role="dialog">
+    <div class="drawer-head">
+      <div>
+        <h3 id="ficha-titulo"></h3>
+        <a id="ficha-url" target="_blank" rel="noopener noreferrer"></a>
+      </div>
+      <button class="btn btn-ghost" id="ficha-cerrar" aria-label="Cerrar">✕</button>
+    </div>
+    <div id="ficha-cuerpo" class="drawer-body"></div>
+    <div class="drawer-foot">
+      <button class="btn btn-ghost" id="ficha-reanalizar">Volver a analizar</button>
+      <button class="btn btn-danger" id="ficha-borrar">Borrar</button>
+    </div>
+  </aside>
+
+  <script src="/main.js"></script>
+</body>
+</html>

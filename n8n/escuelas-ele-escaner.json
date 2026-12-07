@@ -1,0 +1,639 @@
+{
+  "name": "Escuelas ELE – Escáner",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Escuelas ELE – Escáner\n\nRecibe URLs desde la web, descarga la portada y hasta 7 subpáginas relevantes de cada escuela, y la IA extrae los datos. El resultado se guarda (upsert por `url`) en el Data Table **escuelas_ele**.\n\n**Para añadir campos:** edita el prompt del nodo **Extraer datos (IA)** (plantilla JSON). Los campos nuevos se guardan siempre en `datos_json` y se ven en la ficha de la web. Si además quieres una columna propia: créala en la tabla y añade su nombre a `COLUMNAS` en **Preparar fila**.\n\n**Cambiar de modelo:** sustituye el nodo **Claude** por otro modelo de chat (OpenAI, Gemini…).",
+        "width": 620,
+        "height": 300
+      },
+      "id": "1627beb4-23fe-4e43-a5bb-ea73b8e44c39",
+      "name": "Nota: cómo funciona",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1º paso (solo una vez)\nPulsa **Execute workflow** sobre el disparador manual de abajo para crear el Data Table `escuelas_ele` con todas sus columnas.",
+        "width": 460,
+        "height": 300,
+        "color": 6
+      },
+      "id": "d28704cc-3ee9-4157-af1a-f2a8a5b08198",
+      "name": "Nota: crear tabla",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "escuelas-ele/escanear",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "af6e2d0f-f6e0-41c4-aecf-795d9c990c04",
+      "name": "Webhook escanear",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "webhookId": "5d9ce982-1519-4551-a63e-26747ee243e4"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================== CONFIGURACIÓN =====================\nconst MAX_PAGINAS = 8;          // portada + subpáginas que se leen por escuela\n// =========================================================\n\nconst body = $input.first().json.body || {};\nconst lista = Array.isArray(body.urls) ? body.urls : String(body.urls || '').split(/[\\s,;]+/);\nconst usarJina = body.usar_jina === true || body.usar_jina === 'true';\nconst lote = String(body.lote || new Date().toISOString());\n\nconst vistos = new Set();\nconst salida = [];\nfor (let u of lista) {\n  u = String(u || '').trim();\n  if (!u) continue;\n  if (!/^https?:\\/\\//i.test(u)) u = 'https://' + u;\n  let p;\n  try { p = new URL(u); } catch (e) { continue; }\n  p.hash = '';\n  const url = p.toString();\n  if (vistos.has(url)) continue;\n  vistos.add(url);\n  salida.push({\n    json: {\n      url,\n      dominio: p.hostname.replace(/^www\\./, ''),\n      lote,\n      usar_jina: usarJina,\n      max_paginas: MAX_PAGINAS,\n      fetch_url: usarJina ? 'https://r.jina.ai/' + url : url,\n    },\n  });\n}\nreturn salida;\n"
+      },
+      "id": "6da67144-06cd-4a42-a737-9f24c975e809",
+      "name": "Preparar URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "3ca403fd-7466-4ccf-abdd-d8a36879f39c",
+      "name": "Bucle escuelas",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.fetch_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+            },
+            {
+              "name": "Accept-Language",
+              "value": "es-ES,es;q=0.9,en;q=0.8"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "c56b5530-f52f-44c7-ad97-bdd377af88dd",
+      "name": "Descargar portada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Elige las subpáginas más útiles de la web (precios, cursos, aviso legal, alojamiento…)\n// Puedes añadir palabras clave o cambiar los pesos en REGLAS.\n\nconst REGLAS = [\n  [/(precio|tarifa|price|pricing|fee|rates|cost|preis|prix|tarif|prezz|preco|preço)/i, 10],\n  [/(aviso[-_ ]?legal|legal|impressum|mentions|condiciones|terms|terminos|términos|privacidad|privacy)/i, 9],\n  [/(acredita|accredit|cervantes|calidad|quality|eaquals|fedele|ialc|dele|siele|examen|exam)/i, 9],\n  [/(curso|course|kurs|cours|corsi|clases|classes|lessons|programa|program|spanish|espanol|español|intensiv)/i, 8],\n  [/(online|virtual|zoom|distancia|remote)/i, 6],\n  [/(alojamiento|accommodation|housing|unterkunft|logement|alloggio|familia|homestay|residencia|residence)/i, 6],\n  [/(excursion|excursiones|trips|activit|actividad|ocio|leisure|cultural|tours|visitas)/i, 6],\n  [/(quienes|nosotros|about|sobre|escuela|school|uber-uns|qui-sommes|chi-siamo)/i, 5],\n  [/(contact|kontakt|contatt)/i, 4],\n  [/(faq|preguntas)/i, 3],\n];\nconst EXCLUIR = /\\.(jpe?g|png|gif|svg|webp|ico|pdf|zip|rar|docx?|xlsx?|pptx?|mp4|mp3|avi|css|js|xml|json)(\\?|$)|\\/(wp-content|wp-json|wp-admin|feed|tag|author|category|cart|carrito|checkout|login|my-account|mi-cuenta|cdn-cgi)(\\/|$)|\\/(19|20)\\d\\d\\/\\d\\d\\/|[?&](replytocom|share|add-to-cart)=/i;\n\nconst escuela = $('Bucle escuelas').first().json;\nconst resp = $input.first().json;\nconst html = typeof resp.data === 'string' ? resp.data : '';\nconst max = Math.max(1, Number(escuela.max_paginas) || 8) - 1;\n\nlet base;\ntry { base = new URL(escuela.url); } catch (e) { base = null; }\nconst host = base ? base.hostname.replace(/^www\\./, '') : '';\nconst segInicial = base ? (base.pathname.split('/')[1] || '').toLowerCase() : '';\n\nconst enlaces = new Map();\nfunction add(href, texto) {\n  if (!base || !href) return;\n  try {\n    const u = new URL(String(href).replace(/&amp;/g, '&').trim(), base);\n    if (!/^https?:$/.test(u.protocol)) return;\n    if (u.hostname.replace(/^www\\./, '') !== host) return;\n    u.hash = '';\n    const s = u.toString();\n    if (s === base.toString() || EXCLUIR.test(s)) return;\n    enlaces.set(s, (enlaces.get(s) || '') + ' ' + String(texto || '').replace(/<[^>]+>/g, ' '));\n  } catch (e) { /* enlace no válido */ }\n}\n\n// HTML normal\nfor (const m of html.matchAll(/<a\\b[^>]*?href\\s*=\\s*[\"']([^\"'#][^\"']*)[\"'][^>]*>([\\s\\S]*?)<\\/a>/gi)) add(m[1], m[2]);\n// Markdown (modo Jina)\nfor (const m of html.matchAll(/\\[([^\\]]*)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g)) add(m[2], m[1]);\n\nconst puntuadas = [];\nfor (const [url, texto] of enlaces) {\n  let ruta = url;\n  try { ruta = decodeURIComponent(new URL(url).pathname + ' ' + new URL(url).search); } catch (e) { /* nada */ }\n  const ref = (ruta + ' ' + texto).toLowerCase();\n  let p = 0;\n  for (const [re, peso] of REGLAS) if (re.test(ref)) p += peso;\n  if (p <= 0) continue;\n  const segs = new URL(url).pathname.split('/').filter(Boolean);\n  // Penaliza versiones de la web en otros idiomas (/de/, /fr/, /it/…)\n  const s0 = (segs[0] || '').toLowerCase();\n  if (/^[a-z]{2}(-[a-z]{2})?$/.test(s0) && s0 !== segInicial && !['es', 'en'].includes(s0)) p -= 8;\n  if (segs.length > 3) p -= 3;\n  puntuadas.push({ url, p });\n}\npuntuadas.sort((a, b) => b.p - a.p || a.url.length - b.url.length);\n\nconst elegidas = puntuadas.filter((x) => x.p > 0).slice(0, max);\nif (!elegidas.length) {\n  // Sin subpáginas: devolvemos la portada marcada como duplicada para que el flujo continúe\n  return [{ json: { url: escuela.url, fetch_url: escuela.fetch_url, duplicado: true } }];\n}\nreturn elegidas.map((x) => ({\n  json: { url: x.url, fetch_url: escuela.usar_jina ? 'https://r.jina.ai/' + x.url : x.url, duplicado: false },\n}));\n"
+      },
+      "id": "aa790bbd-8115-4e07-adc0-9a73417045ed",
+      "name": "Elegir subpáginas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.fetch_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+            },
+            {
+              "name": "Accept-Language",
+              "value": "es-ES,es;q=0.9,en;q=0.8"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "591e13ea-fefe-46d5-a5e1-a6801037face",
+      "name": "Descargar subpáginas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Limpia el HTML de cada página y lo une en un solo texto para la IA\nconst MAX_POR_PAGINA = 12000;  // caracteres por página\nconst MAX_TOTAL = 60000;       // caracteres en total (≈ 15-20k tokens)\n\nconst escuela = $('Bucle escuelas').first().json;\nconst portada = $('Descargar portada').first().json;\nconst pedidas = $('Elegir subpáginas').all().map((i) => i.json);\nconst respuestas = $input.all().map((i) => i.json);\n\nconst ENT = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '\"', apos: \"'\", euro: '€', pound: '£', copy: '©', reg: '®', ordm: 'º', ordf: 'ª', iexcl: '¡', iquest: '¿', ntilde: 'ñ', Ntilde: 'Ñ', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', uuml: 'ü', ccedil: 'ç', middot: '·', laquo: '«', raquo: '»', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”' };\nfunction decodificar(s) {\n  return s\n    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))\n    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))\n    .replace(/&([a-z]+);/gi, (m, n) => (ENT[n] !== undefined ? ENT[n] : m));\n}\n\nfunction limpiar(raw) {\n  if (typeof raw !== 'string' || !raw) return '';\n  let s = raw;\n  const esHtml = /<(html|body|div|p|a)\\b/i.test(s);\n  if (esHtml) {\n    const titulo = (s.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || '';\n    const desc = (s.match(/<meta[^>]+name=[\"']description[\"'][^>]*content=[\"']([^\"']*)[\"']/i) || [])[1] || '';\n    s = s\n      .replace(/<!--[\\s\\S]*?-->/g, ' ')\n      .replace(/<(script|style|noscript|svg|iframe|template|head)\\b[\\s\\S]*?<\\/\\1>/gi, ' ')\n      .replace(/<(br|hr)\\s*\\/?>/gi, '\\n')\n      .replace(/<\\/(p|div|li|h[1-6]|tr|section|article|header|footer|ul|ol|table|address|dd|dt)>/gi, '\\n')\n      .replace(/<\\/t[dh]>/gi, ' | ')\n      .replace(/<li\\b[^>]*>/gi, '- ')\n      .replace(/<[^>]+>/g, ' ');\n    s = (titulo ? `TÍTULO: ${titulo}\\n` : '') + (desc ? `DESCRIPCIÓN: ${desc}\\n` : '') + s;\n  }\n  s = decodificar(s)\n    .replace(/!\\[[^\\]]*\\]\\([^)]*\\)/g, ' ')       // imágenes markdown\n    .replace(/\\[([^\\]]*)\\]\\((https?:[^)\\s]+)\\)/g, '$1') // enlaces markdown -> solo texto\n    .replace(/[ \\t ]+/g, ' ')\n    .replace(/ *\\n */g, '\\n')\n    .replace(/\\n{2,}/g, '\\n');\n  return s.trim();\n}\n\n// Quita las líneas repetidas entre páginas (menús, pies…) para ahorrar tokens\nconst vistas = new Set();\nfunction sinRepetidas(texto) {\n  return texto.split('\\n').filter((l) => {\n    const k = l.trim().toLowerCase();\n    if (k.length < 3) return false;\n    if (k.length < 200 && vistas.has(k)) return false;\n    vistas.add(k);\n    return true;\n  }).join('\\n');\n}\n\nconst paginas = [];\nlet errorDescarga = '';\nconst txtPortada = limpiar(portada.data);\nif (!txtPortada && portada.error) errorDescarga = String(portada.error.message || JSON.stringify(portada.error)).slice(0, 300);\npaginas.push({ url: escuela.url, texto: txtPortada });\n\nrespuestas.forEach((r, i) => {\n  const p = pedidas[i] || {};\n  if (p.duplicado) return;\n  paginas.push({ url: p.url, texto: limpiar(r.data) });\n});\n\nlet total = 0;\nconst partes = [];\nconst usadas = [];\nfor (const p of paginas) {\n  if (!p.texto) continue;\n  let t = sinRepetidas(p.texto).slice(0, MAX_POR_PAGINA);\n  if (!t) continue;\n  if (total + t.length > MAX_TOTAL) t = t.slice(0, Math.max(0, MAX_TOTAL - total));\n  if (!t) break;\n  partes.push(`\\n### PÁGINA: ${p.url}\\n${t}`);\n  usadas.push(p.url);\n  total += t.length;\n}\n\nconst contenido = partes.join('\\n');\nreturn [{\n  json: {\n    url: escuela.url,\n    dominio: escuela.dominio,\n    lote: escuela.lote,\n    contenido,\n    caracteres: contenido.length,\n    paginas_analizadas: usadas.join(' | '),\n    tiene_contenido: contenido.replace(/### PÁGINA:.*\\n/g, '').trim().length > 300,\n    error_descarga: errorDescarga,\n  },\n}];\n"
+      },
+      "id": "0adb0b5f-b518-4eb5-acc9-ab2d276bcb2c",
+      "name": "Unir contenido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b60855cf-e0f7-4824-ae48-538b97897c97",
+              "leftValue": "={{ $json.tiene_contenido }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "98578b00-b270-4c0e-a9ac-446b59fbdc65",
+      "name": "¿Hay contenido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=URL analizada: {{ $json.url }}\nPáginas descargadas: {{ $json.paginas_analizadas }}\n\n=== CONTENIDO DE LA WEB ===\n{{ $json.contenido }}\n=== FIN DEL CONTENIDO ===\n\nDevuelve solo el JSON con la plantilla indicada.",
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "Eres un analista experto en el sector de la enseñanza de español como lengua extranjera (ELE) y en turismo idiomático. Recibirás el texto extraído de varias páginas de la web de una escuela o academia de español (portada, cursos, precios, aviso legal, alojamiento, actividades, contacto…). Tu tarea es extraer información estructurada y fiable.\n\nREGLAS\n1. Usa SOLO la información que aparece en el texto. No inventes ni deduzcas datos que no estén escritos. Si un dato no aparece, usa null (o [] en las listas, o \"no consta\" en los campos si/no).\n2. Los campos de tipo si/no admiten exactamente: \"si\", \"no\" o \"no consta\".\n   - \"si\": la web lo menciona explícitamente.\n   - \"no\": la web dice explícitamente que no lo ofrece.\n   - \"no consta\": la web no dice nada al respecto.\n3. Datos legales: búscalos sobre todo en el aviso legal, el pie de página, \"Impressum\", \"mentions légales\" o la política de privacidad (razón social, CIF/NIF/VAT, domicilio social, registro mercantil).\n4. Acreditaciones: incluye Instituto Cervantes (Centro Acreditado), FEDELE, EAQUALS, IALC, ALTO, CEELE, centro examinador DELE/SIELE, ministerios, universidades, ISO, etc. Escríbelas con su nombre oficial.\n5. Modalidad: \"presencial\", \"online\", \"ambas\" o \"no consta\".\n6. Precios: extrae TODOS los precios que aparezcan (cursos, matrícula, alojamiento, actividades). Pon el importe como número (sin símbolo, con punto decimal), la moneda en código ISO (EUR, USD, GBP…) y la unidad (semana, hora, mes, curso, clase, noche…). Si hay muchas variantes de un mismo curso, incluye las más representativas (máximo 25 líneas).\n7. Escribe los textos en español, de forma breve. Mantén los nombres propios tal como aparecen.\n8. Responde ÚNICAMENTE con un objeto JSON válido, sin texto antes ni después y sin bloques de código. Respeta exactamente los nombres de los campos de la plantilla.\n\nPLANTILLA DE SALIDA (cada campo con su descripción)\n{\n  \"nombre_empresa\": \"Nombre comercial de la escuela (string o null)\",\n  \"razon_social\": \"Razón social / denominación legal de la empresa (string o null)\",\n  \"cif_nif\": \"Identificador fiscal: CIF, NIF, VAT, etc. (string o null)\",\n  \"direccion\": \"Dirección postal de la sede principal (string o null)\",\n  \"ciudad\": \"Ciudad de la sede principal (string o null)\",\n  \"pais\": \"País de la sede principal (string o null)\",\n  \"email\": \"Email de contacto principal (string o null)\",\n  \"telefono\": \"Teléfono principal con prefijo internacional si aparece (string o null)\",\n  \"otras_sedes\": [\"Otras ciudades o sedes donde imparte cursos\"],\n  \"acreditaciones\": [\"Acreditaciones, certificaciones, asociaciones y sellos de calidad\"],\n  \"acreditado_cervantes\": \"si | no | no consta  (¿es Centro Acreditado por el Instituto Cervantes?)\",\n  \"modalidad\": \"presencial | online | ambas | no consta\",\n  \"tipos_cursos\": [\"Tipos de curso: intensivo, semi-intensivo, clases individuales, grupo, DELE, español de negocios, para profesores, para niños/juniors, inmersión, etc.\"],\n  \"preparacion_dele_siele\": \"si | no | no consta\",\n  \"publico_objetivo\": [\"adultos, jóvenes/juniors, seniors, profesores de ELE, grupos escolares, empresas, familias…\"],\n  \"incluye_precios\": \"si | no  (¿la web publica precios?)\",\n  \"precios\": [\n    { \"concepto\": \"Nombre del curso o servicio\", \"importe\": 0, \"moneda\": \"EUR\", \"unidad\": \"semana\", \"modalidad\": \"presencial | online | null\", \"notas\": \"condiciones relevantes (nº de horas, alumnos por clase…) o null\" }\n  ],\n  \"matricula\": \"Tasa de matrícula/inscripción tal como aparece (string o null)\",\n  \"excursiones\": \"si | no | no consta\",\n  \"excursiones_detalle\": [\"Excursiones o viajes que menciona\"],\n  \"actividades_culturales\": [\"Actividades culturales y de ocio: clases de cocina, flamenco, visitas guiadas, intercambios…\"],\n  \"alojamiento\": \"si | no | no consta  (¿ofrece o gestiona alojamiento?)\",\n  \"alojamiento_tipos\": [\"familia anfitriona, piso compartido, residencia, hotel…\"],\n  \"otros_servicios\": [\"Recogida en aeropuerto, seguro, prácticas en empresas, certificado, visado, créditos universitarios…\"],\n  \"idiomas_web\": [\"Idiomas en los que está disponible la web\"],\n  \"redes_sociales\": [\"URLs de redes sociales\"],\n  \"resumen\": \"Descripción de la escuela en 2-3 frases\",\n  \"confianza\": \"alta | media | baja  (cuánta información útil había en el texto)\",\n  \"observaciones\": \"Cualquier dato relevante que no encaje en los campos anteriores (string o null)\"\n}"
+            }
+          ]
+        }
+      },
+      "id": "8fa481bc-4da5-47fe-a7e0-8dffd2d0334d",
+      "name": "Extraer datos (IA)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1800,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-sonnet-5-5"
+        },
+        "options": {
+          "maxTokensToSample": 8000,
+          "temperature": 0
+        }
+      },
+      "id": "0a65fa74-ea4d-4c6a-ae42-6ca5fc37735f",
+      "name": "Claude",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [
+        1800,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Convierte la respuesta de la IA en una fila del Data Table.\n// Si añades una COLUMNA nueva a la tabla \"escuelas_ele\", añade su nombre aquí.\n// (Todos los campos del prompt se guardan siempre en datos_json, tengan columna o no.)\nconst COLUMNAS = [\n  'nombre_empresa', 'razon_social', 'cif_nif', 'direccion', 'ciudad', 'pais', 'email', 'telefono',\n  'acreditaciones', 'acreditado_cervantes', 'modalidad', 'tipos_cursos', 'preparacion_dele_siele',\n  'publico_objetivo', 'incluye_precios', 'matricula', 'excursiones', 'actividades_culturales',\n  'alojamiento', 'alojamiento_tipos', 'otros_servicios', 'resumen', 'confianza',\n];\n\nconst base = $('Unir contenido').first().json;\nconst entrada = $input.first().json;\nconst ahora = new Date().toISOString();\n\nconst fila = {\n  url: base.url,\n  dominio: base.dominio,\n  lote: base.lote,\n  paginas_analizadas: base.paginas_analizadas,\n  fecha_analisis: ahora,\n};\n\n// 1) No se pudo descargar la web\nif (!base.tiene_contenido) {\n  return [{ json: { ...fila, estado: 'sin_contenido', error: base.error_descarga || 'No se obtuvo texto útil de la web. Prueba con el modo lector (Jina).' } }];\n}\n\n// 2) Leer el JSON devuelto por la IA\nlet datos = null;\nlet error = '';\nif (entrada.error) {\n  error = typeof entrada.error === 'string' ? entrada.error : (entrada.error.message || JSON.stringify(entrada.error));\n} else {\n  const bruto = entrada.output !== undefined ? entrada.output : entrada.text;\n  if (bruto && typeof bruto === 'object') {\n    datos = bruto;\n  } else {\n    let s = String(bruto || '').trim().replace(/^```(?:json)?\\s*/i, '').replace(/```\\s*$/, '');\n    const a = s.indexOf('{');\n    const b = s.lastIndexOf('}');\n    if (a >= 0 && b > a) s = s.slice(a, b + 1);\n    try { datos = JSON.parse(s); } catch (e) { error = 'La IA no devolvió un JSON válido: ' + String(bruto || '').slice(0, 200); }\n  }\n}\nif (!datos) {\n  return [{ json: { ...fila, estado: 'error', error: error.slice(0, 500) } }];\n}\n\n// 3) Aplanar para las columnas\nconst SN = (v) => {\n  const s = String(v ?? '').trim().toLowerCase();\n  if (['si', 'sí', 'yes', 'true'].includes(s)) return 'si';\n  if (['no', 'false'].includes(s)) return 'no';\n  return 'no consta';\n};\nconst plano = (v) => {\n  if (v === null || v === undefined) return null;\n  if (Array.isArray(v)) {\n    const t = v.map((x) => (x && typeof x === 'object' ? JSON.stringify(x) : String(x))).filter(Boolean).join(' | ');\n    return t || null;\n  }\n  if (typeof v === 'object') return JSON.stringify(v);\n  if (typeof v === 'boolean') return v ? 'si' : 'no';\n  return String(v);\n};\nconst CAMPOS_SN = ['acreditado_cervantes', 'preparacion_dele_siele', 'excursiones', 'alojamiento', 'incluye_precios'];\n\nfor (const c of COLUMNAS) {\n  fila[c] = CAMPOS_SN.includes(c) ? SN(datos[c]) : plano(datos[c]);\n}\nif (fila.incluye_precios === 'no consta') fila.incluye_precios = 'no';\n\n// Precios: texto legible + precio mínimo\nconst precios = Array.isArray(datos.precios) ? datos.precios.filter((p) => p && typeof p === 'object') : [];\nfila.precios = precios.length\n  ? precios.map((p) => `${p.concepto || 'Precio'}: ${p.importe ?? '?'} ${p.moneda || ''}${p.unidad ? '/' + p.unidad : ''}`.trim()).join(' | ')\n  : null;\nconst numericos = precios\n  .map((p) => ({ v: Number(String(p.importe ?? '').replace(',', '.')), m: p.moneda }))\n  .filter((x) => Number.isFinite(x.v) && x.v > 0);\nif (numericos.length) {\n  numericos.sort((a, b) => a.v - b.v);\n  fila.precio_desde = numericos[0].v;\n  fila.moneda = numericos[0].m || null;\n  if (fila.incluye_precios !== 'si') fila.incluye_precios = 'si';\n} else {\n  fila.precio_desde = null;\n  fila.moneda = null;\n}\n\nconst mod = String(datos.modalidad || '').toLowerCase();\nfila.modalidad = ['presencial', 'online', 'ambas'].includes(mod) ? mod : 'no consta';\n\nfila.datos_json = JSON.stringify(datos);\nfila.estado = 'ok';\nfila.error = null;\nreturn [{ json: fila }];\n"
+      },
+      "id": "67efa8ba-6be9-4113-abc5-ea7f78c7cf47",
+      "name": "Preparar fila",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "escuelas_ele"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "url",
+              "condition": "eq",
+              "keyValue": "={{ $json.url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "77add6fe-ad67-4463-a55c-ddb10116ab31",
+      "name": "Guardar en Data Table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        2300,
+        200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "75ab8cad-3108-4aa0-aecb-eba6911e0607",
+      "name": "Crear tabla (ejecutar una vez)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "escuelas_ele",
+        "columns": {
+          "column": [
+            {
+              "name": "url",
+              "type": "string"
+            },
+            {
+              "name": "dominio",
+              "type": "string"
+            },
+            {
+              "name": "estado",
+              "type": "string"
+            },
+            {
+              "name": "error",
+              "type": "string"
+            },
+            {
+              "name": "nombre_empresa",
+              "type": "string"
+            },
+            {
+              "name": "razon_social",
+              "type": "string"
+            },
+            {
+              "name": "cif_nif",
+              "type": "string"
+            },
+            {
+              "name": "direccion",
+              "type": "string"
+            },
+            {
+              "name": "ciudad",
+              "type": "string"
+            },
+            {
+              "name": "pais",
+              "type": "string"
+            },
+            {
+              "name": "email",
+              "type": "string"
+            },
+            {
+              "name": "telefono",
+              "type": "string"
+            },
+            {
+              "name": "acreditaciones",
+              "type": "string"
+            },
+            {
+              "name": "acreditado_cervantes",
+              "type": "string"
+            },
+            {
+              "name": "modalidad",
+              "type": "string"
+            },
+            {
+              "name": "tipos_cursos",
+              "type": "string"
+            },
+            {
+              "name": "preparacion_dele_siele",
+              "type": "string"
+            },
+            {
+              "name": "publico_objetivo",
+              "type": "string"
+            },
+            {
+              "name": "incluye_precios",
+              "type": "string"
+            },
+            {
+              "name": "precios",
+              "type": "string"
+            },
+            {
+              "name": "precio_desde",
+              "type": "number"
+            },
+            {
+              "name": "moneda",
+              "type": "string"
+            },
+            {
+              "name": "matricula",
+              "type": "string"
+            },
+            {
+              "name": "excursiones",
+              "type": "string"
+            },
+            {
+              "name": "actividades_culturales",
+              "type": "string"
+            },
+            {
+              "name": "alojamiento",
+              "type": "string"
+            },
+            {
+              "name": "alojamiento_tipos",
+              "type": "string"
+            },
+            {
+              "name": "otros_servicios",
+              "type": "string"
+            },
+            {
+              "name": "resumen",
+              "type": "string"
+            },
+            {
+              "name": "confianza",
+              "type": "string"
+            },
+            {
+              "name": "paginas_analizadas",
+              "type": "string"
+            },
+            {
+              "name": "lote",
+              "type": "string"
+            },
+            {
+              "name": "fecha_analisis",
+              "type": "string"
+            },
+            {
+              "name": "datos_json",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "49444f99-8801-430b-ab62-010cc4e21e56",
+      "name": "Crear Data Table escuelas_ele",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        240,
+        600
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook escanear": {
+      "main": [
+        [
+          {
+            "node": "Preparar URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar URLs": {
+      "main": [
+        [
+          {
+            "node": "Bucle escuelas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bucle escuelas": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Descargar portada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Descargar portada": {
+      "main": [
+        [
+          {
+            "node": "Elegir subpáginas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Elegir subpáginas": {
+      "main": [
+        [
+          {
+            "node": "Descargar subpáginas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Descargar subpáginas": {
+      "main": [
+        [
+          {
+            "node": "Unir contenido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unir contenido": {
+      "main": [
+        [
+          {
+            "node": "¿Hay contenido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay contenido?": {
+      "main": [
+        [
+          {
+            "node": "Extraer datos (IA)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar fila",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer datos (IA)": {
+      "main": [
+        [
+          {
+            "node": "Preparar fila",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar fila": {
+      "main": [
+        [
+          {
+            "node": "Guardar en Data Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar en Data Table": {
+      "main": [
+        [
+          {
+            "node": "Bucle escuelas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear tabla (ejecutar una vez)": {
+      "main": [
+        [
+          {
+            "node": "Crear Data Table escuelas_ele",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Extraer datos (IA)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
