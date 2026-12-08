@@ -55,8 +55,8 @@ function httpNode(name, position) {
     alwaysOutputData: true,
   };
 }
-const codeNode = (name, file, position) => ({
-  parameters: { jsCode: leer(file) },
+const codeNode = (name, file, position, conUtils = false) => ({
+  parameters: { jsCode: (conUtils ? leer('00-url-utils.js') : '') + leer(file) },
   id: uid(name),
   name,
   type: 'n8n-nodes-base.code',
@@ -116,7 +116,7 @@ const escaner = {
       '## 1º paso (solo una vez)\nPulsa **Execute workflow** sobre el disparador manual de abajo para crear el Data Table `escuelas_ele` con todas sus columnas.',
       [-40, 440], 460, 300, 6),
     webhook('Webhook escanear', 'POST', 'escuelas-ele/escanear', 'onReceived', [0, 100]),
-    codeNode('Preparar URLs', '01-preparar-urls.js', [220, 100]),
+    codeNode('Preparar URLs', '01-preparar-urls.js', [220, 100], true),
     {
       parameters: { options: {} },
       id: uid('Bucle escuelas'),
@@ -126,7 +126,7 @@ const escaner = {
       position: [440, 100],
     },
     httpNode('Descargar portada', [680, 200]),
-    codeNode('Elegir subpáginas', '02-elegir-subpaginas.js', [900, 200]),
+    codeNode('Elegir subpáginas', '02-elegir-subpaginas.js', [900, 200], true),
     httpNode('Descargar subpáginas', [1120, 200]),
     codeNode('Unir contenido', '03-unir-contenido.js', [1340, 200]),
     {
@@ -167,13 +167,14 @@ const escaner = {
     },
     {
       parameters: {
-        model: { __rl: true, mode: 'id', value: 'claude-sonnet-5-5' },
+        // Como expresión para que funcione en todas las versiones del nodo
+        model: '=claude-sonnet-5-5',
         options: { maxTokensToSample: 8000, temperature: 0 },
       },
       id: uid('Claude'),
       name: 'Claude',
       type: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
-      typeVersion: 1.2,
+      typeVersion: 1,
       position: [1800, 320],
     },
     codeNode('Preparar fila', '04-preparar-fila.js', [2080, 200]),

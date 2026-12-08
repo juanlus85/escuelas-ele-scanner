@@ -20,23 +20,20 @@ const resp = $input.first().json;
 const html = typeof resp.data === 'string' ? resp.data : '';
 const max = Math.max(1, Number(escuela.max_paginas) || 8) - 1;
 
-let base;
-try { base = new URL(escuela.url); } catch (e) { base = null; }
-const host = base ? base.hostname.replace(/^www\./, '') : '';
-const segInicial = base ? (base.pathname.split('/')[1] || '').toLowerCase() : '';
+const base = parseUrl(escuela.url);
+const baseStr = base ? urlStr(base) : '';
+const host = base ? base.host.replace(/^www\./, '') : '';
+const segInicial = base ? (base.path.split('/')[1] || '').toLowerCase() : '';
 
 const enlaces = new Map();
 function add(href, texto) {
   if (!base || !href) return;
-  try {
-    const u = new URL(String(href).replace(/&amp;/g, '&').trim(), base);
-    if (!/^https?:$/.test(u.protocol)) return;
-    if (u.hostname.replace(/^www\./, '') !== host) return;
-    u.hash = '';
-    const s = u.toString();
-    if (s === base.toString() || EXCLUIR.test(s)) return;
-    enlaces.set(s, (enlaces.get(s) || '') + ' ' + String(texto || '').replace(/<[^>]+>/g, ' '));
-  } catch (e) { /* enlace no válido */ }
+  const u = resolveUrl(href, base);
+  if (!u) return;
+  if (u.host.replace(/^www\./, '') !== host) return;
+  const s = urlStr(u);
+  if (s === baseStr || EXCLUIR.test(s)) return;
+  enlaces.set(s, (enlaces.get(s) || '') + ' ' + String(texto || '').replace(/<[^>]+>/g, ' '));
 }
 
 // HTML normal
@@ -46,13 +43,14 @@ for (const m of html.matchAll(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g)) add(m[2]
 
 const puntuadas = [];
 for (const [url, texto] of enlaces) {
-  let ruta = url;
-  try { ruta = decodeURIComponent(new URL(url).pathname + ' ' + new URL(url).search); } catch (e) { /* nada */ }
+  const pu = parseUrl(url);
+  let ruta = pu.path + ' ' + pu.search;
+  try { ruta = decodeURIComponent(ruta); } catch (e) { /* nada */ }
   const ref = (ruta + ' ' + texto).toLowerCase();
   let p = 0;
   for (const [re, peso] of REGLAS) if (re.test(ref)) p += peso;
   if (p <= 0) continue;
-  const segs = new URL(url).pathname.split('/').filter(Boolean);
+  const segs = pu.path.split('/').filter(Boolean);
   // Penaliza versiones de la web en otros idiomas (/de/, /fr/, /it/…)
   const s0 = (segs[0] || '').toLowerCase();
   if (/^[a-z]{2}(-[a-z]{2})?$/.test(s0) && s0 !== segInicial && !['es', 'en'].includes(s0)) p -= 8;

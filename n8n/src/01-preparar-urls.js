@@ -13,16 +13,15 @@ for (let u of lista) {
   u = String(u || '').trim();
   if (!u) continue;
   if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-  let p;
-  try { p = new URL(u); } catch (e) { continue; }
-  p.hash = '';
-  const url = p.toString();
+  const p = parseUrl(u);
+  if (!p) continue;
+  const url = urlStr(p);
   if (vistos.has(url)) continue;
   vistos.add(url);
   salida.push({
     json: {
       url,
-      dominio: p.hostname.replace(/^www\./, ''),
+      dominio: p.host.replace(/^www\./, ''),
       lote,
       usar_jina: usarJina,
       max_paginas: MAX_PAGINAS,
