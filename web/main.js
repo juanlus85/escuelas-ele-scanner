@@ -183,12 +183,14 @@ function pintarPendientes() {
   const { enProceso, sinRespuesta } = pendientes();
   $('#pendientes').hidden = !enProceso.length;
   $('#pend-num').textContent = enProceso.length;
-  $('#pend-lista').innerHTML = enProceso.map((u) => `<li>${esc(u)}</li>`).join('');
+  $('#pend-lista').innerHTML = enProceso.map((u) =>
+    `<li>${esc(u)} <button class="link" data-quitar="${esc(u)}">quitar</button></li>`).join('');
   $('#sinresp').hidden = !sinRespuesta.length;
   $('#sinresp-num').textContent = sinRespuesta.length;
   $('#sinresp-lista').innerHTML = sinRespuesta.map((u) =>
     `<li>${esc(u)} <button class="link" data-reintentar="${esc(u)}">reintentar</button><button class="link" data-quitar="${esc(u)}">quitar</button></li>`).join('');
   estado.sinRespuesta = sinRespuesta;
+  estado.enProceso = enProceso;
   return enProceso.length;
 }
 
@@ -197,6 +199,7 @@ async function quitarPendientes(urls) {
   await api('/api/pendientes/descartar', { method: 'POST', body: JSON.stringify({ urls }) });
   await cargarLotes();
   pintarPendientes();
+  programarRefresco();
 }
 
 $('#pend-toggle').addEventListener('click', () => {
@@ -215,6 +218,19 @@ $('#sinresp-lista').addEventListener('click', async (e) => {
   try {
     if (r) { await enviar([r], $('#usar-jina').checked); mensaje($('#msg-envio'), `Reenviada ${r}.`, true); }
     if (q) await quitarPendientes([q]);
+  } catch (err) { mensaje($('#msg-envio'), err.message, false); }
+});
+$('#pend-lista').addEventListener('click', async (e) => {
+  const q = e.target.dataset.quitar;
+  if (!q) return;
+  try { await quitarPendientes([q]); } catch (err) { mensaje($('#msg-envio'), err.message, false); }
+});
+$('#pend-parar').addEventListener('click', async () => {
+  const urls = estado.enProceso || [];
+  if (!urls.length) return;
+  try {
+    await quitarPendientes(urls);
+    mensaje($('#msg-envio'), `Se dejó de esperar ${urls.length} URL(s). Si n8n las termina más tarde, aparecerán igualmente en la tabla.`, true);
   } catch (err) { mensaje($('#msg-envio'), err.message, false); }
 });
 $('#sinresp-reintentar').addEventListener('click', async () => {
