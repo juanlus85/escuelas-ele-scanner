@@ -146,47 +146,103 @@ $('#btn-enviar').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------------------
-// Pendientes (URLs enviadas en las últimas 48 h que aún no tienen resultado)
+// Pendientes: URLs enviadas en las últimas 48 h que aún no tienen resultado.
+// Si pasan del tiempo esperado se mueven a «sin respuesta» (error en n8n o borradas).
 // ---------------------------------------------------------------------------
+const clave = (u) => String(u || '').trim().toLowerCase().replace(/^https?:\/\/(www\d?\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+const MIN_POR_URL = 3;     // minutos de margen por cada URL del lote
+const MIN_MINIMO = 15;     // margen mínimo por lote
+
 function pendientes() {
-  const porUrl = new Map(estado.filas.map((f) => [f.url, f]));
-  const limite = Date.now() - 48 * 3600 * 1000;
-  const pend = new Set();
-  const hechos = new Set();
+  const porUrl = new Map(estado.filas.map((f) => [clave(f.url), f]));
+  const desc = estado.descartadas || {};
+  const ahora = Date.now();
+  const limite = ahora - 48 * 3600 * 1000;
+  const vistos = new Set();
+  const enProceso = [];
+  const sinRespuesta = [];
   for (const l of estado.lotes) { // del más reciente al más antiguo
     const t = new Date(l.fecha).getTime();
     if (t < limite) continue;
+    const plazo = t + Math.max(MIN_MINIMO, l.urls.length * MIN_POR_URL) * 60000;
     for (const u of l.urls) {
-      if (pend.has(u) || hechos.has(u)) continue;
-      const f = porUrl.get(u);
+      const k = clave(u);
+      if (vistos.has(k)) continue;
+      vistos.add(k);
+      if (desc[k] && new Date(desc[k]).getTime() >= t) continue;
+      const f = porUrl.get(k);
       const tf = f ? new Date(f.fecha_analisis || f.updatedAt || 0).getTime() : 0;
-      if (f && tf >= t - 5000) hechos.add(u); else pend.add(u);
+      if (f && tf >= t - 5000) continue;
+      (ahora > plazo ? sinRespuesta : enProceso).push(u);
     }
   }
-  return [...pend];
+  return { enProceso, sinRespuesta };
 }
+
 function pintarPendientes() {
-  const p = pendientes();
-  $('#pendientes').hidden = !p.length;
-  $('#pend-num').textContent = p.length;
-  $('#pend-lista').innerHTML = p.map((u) => `<li>${esc(u)}</li>`).join('');
-  return p.length;
+  const { enProceso, sinRespuesta } = pendientes();
+  $('#pendientes').hidden = !enProceso.length;
+  $('#pend-num').textContent = enProceso.length;
+  $('#pend-lista').innerHTML = enProceso.map((u) => `<li>${esc(u)}</li>`).join('');
+  $('#sinresp').hidden = !sinRespuesta.length;
+  $('#sinresp-num').textContent = sinRespuesta.length;
+  $('#sinresp-lista').innerHTML = sinRespuesta.map((u) =>
+    `<li>${esc(u)} <button class="link" data-reintentar="${esc(u)}">reintentar</button><button class="link" data-quitar="${esc(u)}">quitar</button></li>`).join('');
+  estado.sinRespuesta = sinRespuesta;
+  return enProceso.length;
 }
+
+async function quitarPendientes(urls) {
+  if (!urls.length) return;
+  await api('/api/pendientes/descartar', { method: 'POST', body: JSON.stringify({ urls }) });
+  await cargarLotes();
+  pintarPendientes();
+}
+
 $('#pend-toggle').addEventListener('click', () => {
   const ul = $('#pend-lista');
   ul.hidden = !ul.hidden;
   $('#pend-toggle').textContent = ul.hidden ? 'ver' : 'ocultar';
 });
+$('#sinresp-toggle').addEventListener('click', () => {
+  const ul = $('#sinresp-lista');
+  ul.hidden = !ul.hidden;
+  $('#sinresp-toggle').textContent = ul.hidden ? 'ver' : 'ocultar';
+});
+$('#sinresp-lista').addEventListener('click', async (e) => {
+  const r = e.target.dataset.reintentar;
+  const q = e.target.dataset.quitar;
+  try {
+    if (r) { await enviar([r], $('#usar-jina').checked); mensaje($('#msg-envio'), `Reenviada ${r}.`, true); }
+    if (q) await quitarPendientes([q]);
+  } catch (err) { mensaje($('#msg-envio'), err.message, false); }
+});
+$('#sinresp-reintentar').addEventListener('click', async () => {
+  const urls = estado.sinRespuesta || [];
+  if (!urls.length) return;
+  try {
+    await enviar(urls, $('#usar-jina').checked);
+    mensaje($('#msg-envio'), `Reenviadas ${urls.length} URLs a n8n.`, true);
+  } catch (err) { mensaje($('#msg-envio'), err.message, false); }
+});
+$('#sinresp-quitar').addEventListener('click', async () => {
+  try { await quitarPendientes(estado.sinRespuesta || []); } catch (err) { mensaje($('#msg-envio'), err.message, false); }
+});
+
 function programarRefresco() {
   clearTimeout(estado.timer);
-  if (pendientes().length) estado.timer = setTimeout(async () => { await cargarFilas(true); programarRefresco(); }, 15000);
+  if (pendientes().enProceso.length) estado.timer = setTimeout(async () => { await cargarFilas(true); programarRefresco(); }, 15000);
 }
 
 // ---------------------------------------------------------------------------
 // Tabla
 // ---------------------------------------------------------------------------
 async function cargarLotes() {
-  try { estado.lotes = (await api('/api/lotes')).lotes || []; } catch (_) { /* nada */ }
+  try {
+    const r = await api('/api/lotes');
+    estado.lotes = r.lotes || [];
+    estado.descartadas = r.descartadas || {};
+  } catch (_) { /* nada */ }
 }
 
 async function cargarFilas(silencioso = false) {

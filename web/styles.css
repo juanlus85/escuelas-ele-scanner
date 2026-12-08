@@ -97,6 +97,12 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--accent-soft
 .pendientes { margin-top: 1rem; padding: .7rem .8rem; background: var(--warn-soft); border-radius: 8px; font-size: .85rem; }
 .pend-head { display: flex; align-items: center; gap: .35rem; }
 .pendientes ul { margin: .5rem 0 0; padding-left: 1.1rem; max-height: 180px; overflow: auto; word-break: break-all; }
+.pend-err { background: var(--err-soft); }
+.pend-err .pend-head { color: var(--err); }
+.pend-acciones { display: flex; gap: .4rem; margin-top: .6rem; }
+.btn-sm { font-size: .8rem; padding: .3rem .6rem; }
+.pendientes li { margin-bottom: .2rem; }
+.pendientes li .link { font-size: .8rem; }
 .spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--warn); border-top-color: transparent; animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

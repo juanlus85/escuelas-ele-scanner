@@ -294,14 +294,39 @@ app.post('/api/borrar', async (req, res) => {
     const url = String(req.body.url || '');
     if (!url) return res.status(400).json({ error: 'Falta url' });
     await llamarN8n(CFG.pathBorrar, { method: 'POST', body: { url } });
+    descartar([url]);
     res.json({ ok: true });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message });
   }
 });
 
+// URLs que el usuario ha quitado de la lista de pendientes (clave -> fecha)
+const DESC_FILE = path.join(DATA_DIR, 'descartadas.json');
+function leerDescartadas() {
+  try { return JSON.parse(fs.readFileSync(DESC_FILE, 'utf8')); } catch (_) { return {}; }
+}
+function clave(u) {
+  return String(u || '').trim().toLowerCase().replace(/^https?:\/\/(www\d?\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+}
+function descartar(urls) {
+  const d = leerDescartadas();
+  const ahora = new Date().toISOString();
+  for (const u of urls) if (u) d[clave(u)] = ahora;
+  // conservar solo las de los últimos 7 días
+  const limite = Date.now() - 7 * 24 * 3600 * 1000;
+  for (const k of Object.keys(d)) if (new Date(d[k]).getTime() < limite) delete d[k];
+  fs.writeFileSync(DESC_FILE, JSON.stringify(d, null, 2));
+}
+
+app.post('/api/pendientes/descartar', (req, res) => {
+  const urls = Array.isArray(req.body.urls) ? req.body.urls : [];
+  descartar(urls);
+  res.json({ ok: true, descartadas: urls.length });
+});
+
 app.get('/api/lotes', (req, res) => {
-  res.json({ lotes: leerLotes().slice(0, 50) });
+  res.json({ lotes: leerLotes().slice(0, 50), descartadas: leerDescartadas() });
 });
 
 app.listen(CFG.port, () => {

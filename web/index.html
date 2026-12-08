@@ -66,6 +66,19 @@
         <ul id="pend-lista" hidden></ul>
       </div>
 
+      <div id="sinresp" class="pendientes pend-err" hidden>
+        <div class="pend-head">
+          <strong id="sinresp-num">0</strong>&nbsp;sin respuesta
+          <button class="link" id="sinresp-toggle">ver</button>
+        </div>
+        <p class="small muted">Superaron el tiempo esperado sin guardarse en la tabla: dieron error en n8n o se borraron de la tabla.</p>
+        <ul id="sinresp-lista" hidden></ul>
+        <div class="pend-acciones">
+          <button class="btn btn-ghost btn-sm" id="sinresp-reintentar">Reintentar todas</button>
+          <button class="btn btn-ghost btn-sm" id="sinresp-quitar">Quitar todas</button>
+        </div>
+      </div>
+
       <details class="ayuda">
         <summary>¿Cómo funciona?</summary>
         <p>La web envía las URLs a n8n. Para cada escuela, n8n descarga la portada y hasta 7 páginas relevantes (precios, cursos, aviso legal, alojamiento, actividades…), y un modelo de IA extrae los datos según el prompt del workflow. El resultado se guarda en el Data Table <code>escuelas_ele</code> y aparece en la tabla de la derecha. Cada web tarda entre 30 y 90 segundos.</p>
