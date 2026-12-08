@@ -3,7 +3,7 @@ const MAX_POR_PAGINA = 12000;  // caracteres por página
 const MAX_TOTAL = 60000;       // caracteres en total (≈ 15-20k tokens)
 
 const escuela = $('Bucle escuelas').first().json;
-const portada = $('Descargar portada').first().json;
+const portada = $('Portada final').first().json;
 const pedidas = $('Elegir subpáginas').all().map((i) => i.json);
 const respuestas = $input.all().map((i) => i.json);
 
@@ -17,7 +17,8 @@ function decodificar(s) {
 
 function limpiar(raw) {
   if (typeof raw !== 'string' || !raw) return '';
-  let s = raw;
+  // Jina añade al final una lista de todos los enlaces: no aporta a la IA
+  let s = raw.split(/\n\s*Links\/Buttons:\s*\n/)[0];
   const esHtml = /<(html|body|div|p|a)\b/i.test(s);
   if (esHtml) {
     const titulo = (s.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
@@ -56,7 +57,7 @@ function sinRepetidas(texto) {
 const paginas = [];
 let errorDescarga = '';
 const txtPortada = limpiar(portada.data);
-if (!txtPortada && portada.error) errorDescarga = String(portada.error.message || JSON.stringify(portada.error)).slice(0, 300);
+if (!txtPortada && portada.error) errorDescarga = portada.error;
 paginas.push({ url: escuela.url, texto: txtPortada });
 
 respuestas.forEach((r, i) => {

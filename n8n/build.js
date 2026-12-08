@@ -30,20 +30,24 @@ const COLUMNAS_TABLA = [
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const tablaRL = { __rl: true, mode: 'name', value: TABLA };
 
-function httpNode(name, position) {
+function httpNode(name, position, urlExpr = '={{ $json.fetch_url }}', pausa = 0) {
   return {
     parameters: {
-      url: '={{ $json.fetch_url }}',
+      url: urlExpr,
       sendHeaders: true,
       headerParameters: {
         parameters: [
           { name: 'User-Agent', value: UA },
           { name: 'Accept-Language', value: 'es-ES,es;q=0.9,en;q=0.8' },
+          // Solo las usa Jina (r.jina.ai); el resto de webs las ignoran
+          { name: 'X-With-Links-Summary', value: 'true' },
+          { name: 'X-Retain-Images', value: 'none' },
         ],
       },
       options: {
         response: { response: { neverError: true, responseFormat: 'text', outputPropertyName: 'data' } },
-        timeout: 30000,
+        timeout: 45000,
+        ...(pausa ? { batching: { batch: { batchSize: 1, batchInterval: pausa } } } : {}),
       },
     },
     id: uid(name),
@@ -125,10 +129,33 @@ const escaner = {
       typeVersion: 3,
       position: [440, 100],
     },
-    httpNode('Descargar portada', [680, 200]),
-    codeNode('Elegir subpáginas', '02-elegir-subpaginas.js', [900, 200], true),
-    httpNode('Descargar subpáginas', [1120, 200]),
-    codeNode('Unir contenido', '03-unir-contenido.js', [1340, 200]),
+    httpNode('Descargar portada', [660, 200]),
+    codeNode('Revisar portada', '02a-revisar-portada.js', [860, 200]),
+    {
+      parameters: {
+        conditions: {
+          options: { caseSensitive: true, leftValue: '', typeValidation: 'loose' },
+          conditions: [{
+            id: uid('cond-jina'),
+            leftValue: '={{ $json.necesita_jina }}',
+            rightValue: '',
+            operator: { type: 'boolean', operation: 'true', singleValue: true },
+          }],
+          combinator: 'and',
+        },
+        options: {},
+      },
+      id: uid('¿Reintentar con Jina?'),
+      name: '¿Reintentar con Jina?',
+      type: 'n8n-nodes-base.if',
+      typeVersion: 2,
+      position: [1060, 200],
+    },
+    httpNode('Portada vía Jina', [1260, 80], '={{ $json.jina_url }}'),
+    codeNode('Portada final', '02b-portada-final.js', [1460, 200]),
+    codeNode('Elegir subpáginas', '02-elegir-subpaginas.js', [1660, 200], true),
+    httpNode('Descargar subpáginas', [1860, 200], '={{ $json.fetch_url }}', 1500),
+    codeNode('Unir contenido', '03-unir-contenido.js', [2060, 200]),
     {
       parameters: {
         conditions: {
@@ -147,7 +174,7 @@ const escaner = {
       name: '¿Hay contenido?',
       type: 'n8n-nodes-base.if',
       typeVersion: 2,
-      position: [1560, 200],
+      position: [2260, 200],
     },
     {
       parameters: {
@@ -159,7 +186,7 @@ const escaner = {
       name: 'Extraer datos (IA)',
       type: '@n8n/n8n-nodes-langchain.chainLlm',
       typeVersion: 1.5,
-      position: [1800, 100],
+      position: [2480, 100],
       retryOnFail: true,
       maxTries: 3,
       waitBetweenTries: 5000,
@@ -175,9 +202,9 @@ const escaner = {
       name: 'Claude',
       type: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
       typeVersion: 1,
-      position: [1800, 320],
+      position: [2480, 320],
     },
-    codeNode('Preparar fila', '04-preparar-fila.js', [2080, 200]),
+    codeNode('Preparar fila', '04-preparar-fila.js', [2760, 200]),
     {
       parameters: {
         resource: 'row',
@@ -199,7 +226,7 @@ const escaner = {
       name: 'Guardar en Data Table',
       type: 'n8n-nodes-base.dataTable',
       typeVersion: 1,
-      position: [2300, 200],
+      position: [2980, 200],
     },
     {
       parameters: {},
@@ -229,7 +256,12 @@ const escaner = {
       ['Webhook escanear', 'Preparar URLs'],
       ['Preparar URLs', 'Bucle escuelas'],
       ['Bucle escuelas', 'Descargar portada', 1],
-      ['Descargar portada', 'Elegir subpáginas'],
+      ['Descargar portada', 'Revisar portada'],
+      ['Revisar portada', '¿Reintentar con Jina?'],
+      ['¿Reintentar con Jina?', 'Portada vía Jina', 0],
+      ['¿Reintentar con Jina?', 'Portada final', 1],
+      ['Portada vía Jina', 'Portada final'],
+      ['Portada final', 'Elegir subpáginas'],
       ['Elegir subpáginas', 'Descargar subpáginas'],
       ['Descargar subpáginas', 'Unir contenido'],
       ['Unir contenido', '¿Hay contenido?'],

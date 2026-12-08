@@ -89,6 +89,14 @@
             {
               "name": "Accept-Language",
               "value": "es-ES,es;q=0.9,en;q=0.8"
+            },
+            {
+              "name": "X-With-Links-Summary",
+              "value": "true"
+            },
+            {
+              "name": "X-Retain-Images",
+              "value": "none"
             }
           ]
         },
@@ -100,7 +108,7 @@
               "outputPropertyName": "data"
             }
           },
-          "timeout": 30000
+          "timeout": 45000
         }
       },
       "id": "c56b5530-f52f-44c7-ad97-bdd377af88dd",
@@ -108,7 +116,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        680,
+        660,
         200
       ],
       "onError": "continueRegularOutput",
@@ -116,14 +124,119 @@
     },
     {
       "parameters": {
-        "jsCode": "// --- Utilidades de URL (el entorno de código de n8n no incluye la clase URL) ---\nfunction parseUrl(s) {\n  const m = /^(https?):\\/\\/([^\\/?#\\s]+)([^?#\\s]*)(\\?[^#\\s]*)?/i.exec(String(s || '').trim());\n  if (!m) return null;\n  const host = m[2].toLowerCase().replace(/:(80|443)$/, '');\n  if (!host.includes('.')) return null;\n  return { protocol: m[1].toLowerCase(), host, path: m[3] || '/', search: m[4] && m[4] !== '?' ? m[4] : '' };\n}\nfunction urlStr(u) { return u.protocol + '://' + u.host + u.path + u.search; }\nfunction normPath(p) {\n  const out = [];\n  const segs = p.split('/');\n  segs.forEach((seg, i) => {\n    if (seg === '..') { if (out.length > 1) out.pop(); }\n    else if (seg !== '.' || i === segs.length - 1) out.push(seg === '.' ? '' : seg);\n  });\n  let r = out.join('/');\n  if (!r.startsWith('/')) r = '/' + r;\n  return r;\n}\nfunction resolveUrl(href, base) {\n  href = String(href || '').trim().replace(/&amp;/g, '&').split('#')[0];\n  if (!href) return null;\n  if (/^https?:\\/\\//i.test(href)) return parseUrl(href);\n  if (href.startsWith('//')) return parseUrl(base.protocol + ':' + href);\n  if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return null; // mailto:, tel:, javascript:…\n  const qi = href.indexOf('?');\n  const p = qi >= 0 ? href.slice(0, qi) : href;\n  const search = qi >= 0 && href.length > qi + 1 ? href.slice(qi) : '';\n  let path;\n  if (p.startsWith('/')) path = p;\n  else if (p === '') path = base.path;\n  else path = base.path.replace(/[^\\/]*$/, '') + p;\n  return { protocol: base.protocol, host: base.host, path: normPath(path), search };\n}\n// --- Fin utilidades ---\n\n// Elige las subpáginas más útiles de la web (precios, cursos, aviso legal, alojamiento…)\n// Puedes añadir palabras clave o cambiar los pesos en REGLAS.\n\nconst REGLAS = [\n  [/(precio|tarifa|price|pricing|fee|rates|cost|preis|prix|tarif|prezz|preco|preço)/i, 10],\n  [/(aviso[-_ ]?legal|legal|impressum|mentions|condiciones|terms|terminos|términos|privacidad|privacy)/i, 9],\n  [/(acredita|accredit|cervantes|calidad|quality|eaquals|fedele|ialc|dele|siele|examen|exam)/i, 9],\n  [/(curso|course|kurs|cours|corsi|clases|classes|lessons|programa|program|spanish|espanol|español|intensiv)/i, 8],\n  [/(online|virtual|zoom|distancia|remote)/i, 6],\n  [/(alojamiento|accommodation|housing|unterkunft|logement|alloggio|familia|homestay|residencia|residence)/i, 6],\n  [/(excursion|excursiones|trips|activit|actividad|ocio|leisure|cultural|tours|visitas)/i, 6],\n  [/(quienes|nosotros|about|sobre|escuela|school|uber-uns|qui-sommes|chi-siamo)/i, 5],\n  [/(contact|kontakt|contatt)/i, 4],\n  [/(faq|preguntas)/i, 3],\n];\nconst EXCLUIR = /\\.(jpe?g|png|gif|svg|webp|ico|pdf|zip|rar|docx?|xlsx?|pptx?|mp4|mp3|avi|css|js|xml|json)(\\?|$)|\\/(wp-content|wp-json|wp-admin|feed|tag|author|category|cart|carrito|checkout|login|my-account|mi-cuenta|cdn-cgi)(\\/|$)|\\/(19|20)\\d\\d\\/\\d\\d\\/|[?&](replytocom|share|add-to-cart)=/i;\n\nconst escuela = $('Bucle escuelas').first().json;\nconst resp = $input.first().json;\nconst html = typeof resp.data === 'string' ? resp.data : '';\nconst max = Math.max(1, Number(escuela.max_paginas) || 8) - 1;\n\nconst base = parseUrl(escuela.url);\nconst baseStr = base ? urlStr(base) : '';\nconst host = base ? base.host.replace(/^www\\./, '') : '';\nconst segInicial = base ? (base.path.split('/')[1] || '').toLowerCase() : '';\n\nconst enlaces = new Map();\nfunction add(href, texto) {\n  if (!base || !href) return;\n  const u = resolveUrl(href, base);\n  if (!u) return;\n  if (u.host.replace(/^www\\./, '') !== host) return;\n  const s = urlStr(u);\n  if (s === baseStr || EXCLUIR.test(s)) return;\n  enlaces.set(s, (enlaces.get(s) || '') + ' ' + String(texto || '').replace(/<[^>]+>/g, ' '));\n}\n\n// HTML normal\nfor (const m of html.matchAll(/<a\\b[^>]*?href\\s*=\\s*[\"']([^\"'#][^\"']*)[\"'][^>]*>([\\s\\S]*?)<\\/a>/gi)) add(m[1], m[2]);\n// Markdown (modo Jina)\nfor (const m of html.matchAll(/\\[([^\\]]*)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g)) add(m[2], m[1]);\n\nconst puntuadas = [];\nfor (const [url, texto] of enlaces) {\n  const pu = parseUrl(url);\n  let ruta = pu.path + ' ' + pu.search;\n  try { ruta = decodeURIComponent(ruta); } catch (e) { /* nada */ }\n  const ref = (ruta + ' ' + texto).toLowerCase();\n  let p = 0;\n  for (const [re, peso] of REGLAS) if (re.test(ref)) p += peso;\n  if (p <= 0) continue;\n  const segs = pu.path.split('/').filter(Boolean);\n  // Penaliza versiones de la web en otros idiomas (/de/, /fr/, /it/…)\n  const s0 = (segs[0] || '').toLowerCase();\n  if (/^[a-z]{2}(-[a-z]{2})?$/.test(s0) && s0 !== segInicial && !['es', 'en'].includes(s0)) p -= 8;\n  if (segs.length > 3) p -= 3;\n  puntuadas.push({ url, p });\n}\npuntuadas.sort((a, b) => b.p - a.p || a.url.length - b.url.length);\n\nconst elegidas = puntuadas.filter((x) => x.p > 0).slice(0, max);\nif (!elegidas.length) {\n  // Sin subpáginas: devolvemos la portada marcada como duplicada para que el flujo continúe\n  return [{ json: { url: escuela.url, fetch_url: escuela.fetch_url, duplicado: true } }];\n}\nreturn elegidas.map((x) => ({\n  json: { url: x.url, fetch_url: escuela.usar_jina ? 'https://r.jina.ai/' + x.url : x.url, duplicado: false },\n}));\n"
+        "jsCode": "// Comprueba si la portada se descargó bien. Si no (error, captcha, protección antirobots\n// o casi sin texto porque la web está hecha con JavaScript), se repite con el lector Jina.\nconst escuela = $('Bucle escuelas').first().json;\nconst r = $input.first().json;\nconst raw = typeof r.data === 'string' ? r.data : '';\nconst texto = raw\n  .replace(/<(script|style|noscript|svg)\\b[\\s\\S]*?<\\/\\1>/gi, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim();\nconst BLOQUEO = /(sgcaptcha|captcha|cf-chl|just a moment|attention required|access denied|forbidden|bad gateway|service unavailable|enable javascript|habilita javascript|robot challenge|checking the site connection|verify you are human)/i;\n\nlet motivo = '';\nif (r.error) motivo = 'error de descarga';\nelse if (texto.length < 1500) motivo = 'poco texto (' + texto.length + ' caracteres)';\nelse if (texto.length < 5000 && BLOQUEO.test(texto)) motivo = 'página de bloqueo o captcha';\n\nreturn [{\n  json: {\n    data: raw,\n    necesita_jina: !escuela.usar_jina && Boolean(motivo),\n    motivo,\n    jina_url: 'https://r.jina.ai/' + escuela.url,\n  },\n}];\n"
+      },
+      "id": "371e47c9-94f1-417b-ab53-be6967cb8432",
+      "name": "Revisar portada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "6aadc31a-7c2c-4356-aac9-eeaf825119f7",
+              "leftValue": "={{ $json.necesita_jina }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e258be6c-4a53-4695-a9f5-5667478c4557",
+      "name": "¿Reintentar con Jina?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.jina_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+            },
+            {
+              "name": "Accept-Language",
+              "value": "es-ES,es;q=0.9,en;q=0.8"
+            },
+            {
+              "name": "X-With-Links-Summary",
+              "value": "true"
+            },
+            {
+              "name": "X-Retain-Images",
+              "value": "none"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 45000
+        }
+      },
+      "id": "cee35ecc-3252-4f6c-a1c2-e25049cb9cb5",
+      "name": "Portada vía Jina",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1260,
+        80
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Une las dos ramas (descarga directa o vía Jina) en un único resultado de portada.\nconst escuela = $('Bucle escuelas').first().json;\nconst r = $input.first().json;\nconst vieneDeJina = r.necesita_jina === undefined; // la rama Jina no trae este campo\nconst via = vieneDeJina || escuela.usar_jina ? 'jina' : 'directa';\nreturn [{\n  json: {\n    data: typeof r.data === 'string' ? r.data : '',\n    via,\n    error: r.error ? String(r.error.message || JSON.stringify(r.error)).slice(0, 300) : '',\n  },\n}];\n"
+      },
+      "id": "5b5bb4a4-dc70-4c77-acd7-baad3a07f9f6",
+      "name": "Portada final",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// --- Utilidades de URL (el entorno de código de n8n no incluye la clase URL) ---\nfunction parseUrl(s) {\n  const m = /^(https?):\\/\\/([^\\/?#\\s]+)([^?#\\s]*)(\\?[^#\\s]*)?/i.exec(String(s || '').trim());\n  if (!m) return null;\n  const host = m[2].toLowerCase().replace(/:(80|443)$/, '');\n  if (!host.includes('.')) return null;\n  return { protocol: m[1].toLowerCase(), host, path: m[3] || '/', search: m[4] && m[4] !== '?' ? m[4] : '' };\n}\nfunction urlStr(u) { return u.protocol + '://' + u.host + u.path + u.search; }\nfunction normPath(p) {\n  const out = [];\n  const segs = p.split('/');\n  segs.forEach((seg, i) => {\n    if (seg === '..') { if (out.length > 1) out.pop(); }\n    else if (seg !== '.' || i === segs.length - 1) out.push(seg === '.' ? '' : seg);\n  });\n  let r = out.join('/');\n  if (!r.startsWith('/')) r = '/' + r;\n  return r;\n}\nfunction resolveUrl(href, base) {\n  href = String(href || '').trim().replace(/&amp;/g, '&').split('#')[0];\n  if (!href) return null;\n  if (/^https?:\\/\\//i.test(href)) return parseUrl(href);\n  if (href.startsWith('//')) return parseUrl(base.protocol + ':' + href);\n  if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return null; // mailto:, tel:, javascript:…\n  const qi = href.indexOf('?');\n  const p = qi >= 0 ? href.slice(0, qi) : href;\n  const search = qi >= 0 && href.length > qi + 1 ? href.slice(qi) : '';\n  let path;\n  if (p.startsWith('/')) path = p;\n  else if (p === '') path = base.path;\n  else path = base.path.replace(/[^\\/]*$/, '') + p;\n  return { protocol: base.protocol, host: base.host, path: normPath(path), search };\n}\n// --- Fin utilidades ---\n\n// Elige las subpáginas más útiles de la web (precios, cursos, aviso legal, alojamiento…)\n// Puedes añadir palabras clave o cambiar los pesos en REGLAS.\n\nconst REGLAS = [\n  [/(precio|tarifa|price|pricing|fee|rates|cost|preis|prix|tarif|prezz|preco|preço)/i, 10],\n  [/(aviso[-_ ]?legal|legal|impressum|mentions|condiciones|terms|terminos|términos|privacidad|privacy)/i, 9],\n  [/(acredita|accredit|cervantes|calidad|quality|eaquals|fedele|ialc|dele|siele|examen|exam)/i, 9],\n  [/(curso|course|kurs|cours|corsi|clases|classes|lessons|programa|program|spanish|espanol|español|intensiv)/i, 8],\n  [/(online|virtual|zoom|distancia|remote)/i, 6],\n  [/(alojamiento|accommodation|housing|unterkunft|logement|alloggio|familia|homestay|residencia|residence)/i, 6],\n  [/(excursion|excursiones|trips|activit|actividad|ocio|leisure|cultural|tours|visitas)/i, 6],\n  [/(quienes|nosotros|about|sobre|escuela|school|uber-uns|qui-sommes|chi-siamo)/i, 5],\n  [/(contact|kontakt|contatt)/i, 4],\n  [/(faq|preguntas)/i, 3],\n];\nconst EXCLUIR = /\\.(jpe?g|png|gif|svg|webp|ico|pdf|zip|rar|docx?|xlsx?|pptx?|mp4|mp3|avi|css|js|xml|json)(\\?|$)|\\/(wp-content|wp-json|wp-admin|feed|tag|author|category|cart|carrito|checkout|login|my-account|mi-cuenta|cdn-cgi)(\\/|$)|\\/(19|20)\\d\\d\\/\\d\\d\\/|[?&](replytocom|share|add-to-cart)=/i;\n\nconst escuela = $('Bucle escuelas').first().json;\nconst resp = $input.first().json; // viene de \"Portada final\"\nconst html = typeof resp.data === 'string' ? resp.data : '';\nconst usarJina = resp.via === 'jina';\nconst max = Math.max(1, Number(escuela.max_paginas) || 8) - 1;\n\nconst base = parseUrl(escuela.url);\nconst baseStr = base ? urlStr(base) : '';\nconst host = base ? base.host.replace(/^www\\./, '') : '';\nconst segInicial = base ? (base.path.split('/')[1] || '').toLowerCase() : '';\n\nconst enlaces = new Map();\nfunction add(href, texto) {\n  if (!base || !href) return;\n  const u = resolveUrl(href, base);\n  if (!u) return;\n  if (u.host.replace(/^www\\./, '') !== host) return;\n  const s = urlStr(u);\n  if (s === baseStr || EXCLUIR.test(s)) return;\n  enlaces.set(s, (enlaces.get(s) || '') + ' ' + String(texto || '').replace(/<[^>]+>/g, ' '));\n}\n\n// HTML normal\nfor (const m of html.matchAll(/<a\\b[^>]*?href\\s*=\\s*[\"']([^\"'#][^\"']*)[\"'][^>]*>([\\s\\S]*?)<\\/a>/gi)) add(m[1], m[2]);\n// Markdown (modo Jina)\nfor (const m of html.matchAll(/\\[([^\\]]*)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g)) add(m[2], m[1]);\n\nconst puntuadas = [];\nfor (const [url, texto] of enlaces) {\n  const pu = parseUrl(url);\n  let ruta = pu.path + ' ' + pu.search;\n  try { ruta = decodeURIComponent(ruta); } catch (e) { /* nada */ }\n  const ref = (ruta + ' ' + texto).toLowerCase();\n  let p = 0;\n  for (const [re, peso] of REGLAS) if (re.test(ref)) p += peso;\n  if (p <= 0) continue;\n  const segs = pu.path.split('/').filter(Boolean);\n  // Penaliza versiones de la web en otros idiomas (/de/, /fr/, /it/…)\n  const s0 = (segs[0] || '').toLowerCase();\n  if (/^[a-z]{2}(-[a-z]{2})?$/.test(s0) && s0 !== segInicial && !['es', 'en'].includes(s0)) p -= 8;\n  if (segs.length > 3) p -= 3;\n  puntuadas.push({ url, p });\n}\npuntuadas.sort((a, b) => b.p - a.p || a.url.length - b.url.length);\n\nconst elegidas = puntuadas.filter((x) => x.p > 0).slice(0, max);\nif (!elegidas.length) {\n  // Sin subpáginas: devolvemos la portada marcada como duplicada para que el flujo continúe\n  return [{ json: { url: escuela.url, fetch_url: escuela.url, duplicado: true } }];\n}\nreturn elegidas.map((x) => ({\n  json: { url: x.url, fetch_url: usarJina ? 'https://r.jina.ai/' + x.url : x.url, duplicado: false },\n}));\n"
       },
       "id": "aa790bbd-8115-4e07-adc0-9a73417045ed",
       "name": "Elegir subpáginas",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        900,
+        1660,
         200
       ]
     },
@@ -140,6 +253,14 @@
             {
               "name": "Accept-Language",
               "value": "es-ES,es;q=0.9,en;q=0.8"
+            },
+            {
+              "name": "X-With-Links-Summary",
+              "value": "true"
+            },
+            {
+              "name": "X-Retain-Images",
+              "value": "none"
             }
           ]
         },
@@ -151,7 +272,13 @@
               "outputPropertyName": "data"
             }
           },
-          "timeout": 30000
+          "timeout": 45000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1500
+            }
+          }
         }
       },
       "id": "591e13ea-fefe-46d5-a5e1-a6801037face",
@@ -159,7 +286,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1120,
+        1860,
         200
       ],
       "onError": "continueRegularOutput",
@@ -167,14 +294,14 @@
     },
     {
       "parameters": {
-        "jsCode": "// Limpia el HTML de cada página y lo une en un solo texto para la IA\nconst MAX_POR_PAGINA = 12000;  // caracteres por página\nconst MAX_TOTAL = 60000;       // caracteres en total (≈ 15-20k tokens)\n\nconst escuela = $('Bucle escuelas').first().json;\nconst portada = $('Descargar portada').first().json;\nconst pedidas = $('Elegir subpáginas').all().map((i) => i.json);\nconst respuestas = $input.all().map((i) => i.json);\n\nconst ENT = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '\"', apos: \"'\", euro: '€', pound: '£', copy: '©', reg: '®', ordm: 'º', ordf: 'ª', iexcl: '¡', iquest: '¿', ntilde: 'ñ', Ntilde: 'Ñ', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', uuml: 'ü', ccedil: 'ç', middot: '·', laquo: '«', raquo: '»', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”' };\nfunction decodificar(s) {\n  return s\n    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))\n    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))\n    .replace(/&([a-z]+);/gi, (m, n) => (ENT[n] !== undefined ? ENT[n] : m));\n}\n\nfunction limpiar(raw) {\n  if (typeof raw !== 'string' || !raw) return '';\n  let s = raw;\n  const esHtml = /<(html|body|div|p|a)\\b/i.test(s);\n  if (esHtml) {\n    const titulo = (s.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || '';\n    const desc = (s.match(/<meta[^>]+name=[\"']description[\"'][^>]*content=[\"']([^\"']*)[\"']/i) || [])[1] || '';\n    s = s\n      .replace(/<!--[\\s\\S]*?-->/g, ' ')\n      .replace(/<(script|style|noscript|svg|iframe|template|head)\\b[\\s\\S]*?<\\/\\1>/gi, ' ')\n      .replace(/<(br|hr)\\s*\\/?>/gi, '\\n')\n      .replace(/<\\/(p|div|li|h[1-6]|tr|section|article|header|footer|ul|ol|table|address|dd|dt)>/gi, '\\n')\n      .replace(/<\\/t[dh]>/gi, ' | ')\n      .replace(/<li\\b[^>]*>/gi, '- ')\n      .replace(/<[^>]+>/g, ' ');\n    s = (titulo ? `TÍTULO: ${titulo}\\n` : '') + (desc ? `DESCRIPCIÓN: ${desc}\\n` : '') + s;\n  }\n  s = decodificar(s)\n    .replace(/!\\[[^\\]]*\\]\\([^)]*\\)/g, ' ')       // imágenes markdown\n    .replace(/\\[([^\\]]*)\\]\\((https?:[^)\\s]+)\\)/g, '$1') // enlaces markdown -> solo texto\n    .replace(/[ \\t ]+/g, ' ')\n    .replace(/ *\\n */g, '\\n')\n    .replace(/\\n{2,}/g, '\\n');\n  return s.trim();\n}\n\n// Quita las líneas repetidas entre páginas (menús, pies…) para ahorrar tokens\nconst vistas = new Set();\nfunction sinRepetidas(texto) {\n  return texto.split('\\n').filter((l) => {\n    const k = l.trim().toLowerCase();\n    if (k.length < 3) return false;\n    if (k.length < 200 && vistas.has(k)) return false;\n    vistas.add(k);\n    return true;\n  }).join('\\n');\n}\n\nconst paginas = [];\nlet errorDescarga = '';\nconst txtPortada = limpiar(portada.data);\nif (!txtPortada && portada.error) errorDescarga = String(portada.error.message || JSON.stringify(portada.error)).slice(0, 300);\npaginas.push({ url: escuela.url, texto: txtPortada });\n\nrespuestas.forEach((r, i) => {\n  const p = pedidas[i] || {};\n  if (p.duplicado) return;\n  paginas.push({ url: p.url, texto: limpiar(r.data) });\n});\n\nlet total = 0;\nconst partes = [];\nconst usadas = [];\nfor (const p of paginas) {\n  if (!p.texto) continue;\n  let t = sinRepetidas(p.texto).slice(0, MAX_POR_PAGINA);\n  if (!t) continue;\n  if (total + t.length > MAX_TOTAL) t = t.slice(0, Math.max(0, MAX_TOTAL - total));\n  if (!t) break;\n  partes.push(`\\n### PÁGINA: ${p.url}\\n${t}`);\n  usadas.push(p.url);\n  total += t.length;\n}\n\nconst contenido = partes.join('\\n');\nreturn [{\n  json: {\n    url: escuela.url,\n    dominio: escuela.dominio,\n    lote: escuela.lote,\n    contenido,\n    caracteres: contenido.length,\n    paginas_analizadas: usadas.join(' | '),\n    tiene_contenido: contenido.replace(/### PÁGINA:.*\\n/g, '').trim().length > 300,\n    error_descarga: errorDescarga,\n  },\n}];\n"
+        "jsCode": "// Limpia el HTML de cada página y lo une en un solo texto para la IA\nconst MAX_POR_PAGINA = 12000;  // caracteres por página\nconst MAX_TOTAL = 60000;       // caracteres en total (≈ 15-20k tokens)\n\nconst escuela = $('Bucle escuelas').first().json;\nconst portada = $('Portada final').first().json;\nconst pedidas = $('Elegir subpáginas').all().map((i) => i.json);\nconst respuestas = $input.all().map((i) => i.json);\n\nconst ENT = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '\"', apos: \"'\", euro: '€', pound: '£', copy: '©', reg: '®', ordm: 'º', ordf: 'ª', iexcl: '¡', iquest: '¿', ntilde: 'ñ', Ntilde: 'Ñ', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', uuml: 'ü', ccedil: 'ç', middot: '·', laquo: '«', raquo: '»', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”' };\nfunction decodificar(s) {\n  return s\n    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))\n    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))\n    .replace(/&([a-z]+);/gi, (m, n) => (ENT[n] !== undefined ? ENT[n] : m));\n}\n\nfunction limpiar(raw) {\n  if (typeof raw !== 'string' || !raw) return '';\n  // Jina añade al final una lista de todos los enlaces: no aporta a la IA\n  let s = raw.split(/\\n\\s*Links\\/Buttons:\\s*\\n/)[0];\n  const esHtml = /<(html|body|div|p|a)\\b/i.test(s);\n  if (esHtml) {\n    const titulo = (s.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || '';\n    const desc = (s.match(/<meta[^>]+name=[\"']description[\"'][^>]*content=[\"']([^\"']*)[\"']/i) || [])[1] || '';\n    s = s\n      .replace(/<!--[\\s\\S]*?-->/g, ' ')\n      .replace(/<(script|style|noscript|svg|iframe|template|head)\\b[\\s\\S]*?<\\/\\1>/gi, ' ')\n      .replace(/<(br|hr)\\s*\\/?>/gi, '\\n')\n      .replace(/<\\/(p|div|li|h[1-6]|tr|section|article|header|footer|ul|ol|table|address|dd|dt)>/gi, '\\n')\n      .replace(/<\\/t[dh]>/gi, ' | ')\n      .replace(/<li\\b[^>]*>/gi, '- ')\n      .replace(/<[^>]+>/g, ' ');\n    s = (titulo ? `TÍTULO: ${titulo}\\n` : '') + (desc ? `DESCRIPCIÓN: ${desc}\\n` : '') + s;\n  }\n  s = decodificar(s)\n    .replace(/!\\[[^\\]]*\\]\\([^)]*\\)/g, ' ')       // imágenes markdown\n    .replace(/\\[([^\\]]*)\\]\\((https?:[^)\\s]+)\\)/g, '$1') // enlaces markdown -> solo texto\n    .replace(/[ \\t ]+/g, ' ')\n    .replace(/ *\\n */g, '\\n')\n    .replace(/\\n{2,}/g, '\\n');\n  return s.trim();\n}\n\n// Quita las líneas repetidas entre páginas (menús, pies…) para ahorrar tokens\nconst vistas = new Set();\nfunction sinRepetidas(texto) {\n  return texto.split('\\n').filter((l) => {\n    const k = l.trim().toLowerCase();\n    if (k.length < 3) return false;\n    if (k.length < 200 && vistas.has(k)) return false;\n    vistas.add(k);\n    return true;\n  }).join('\\n');\n}\n\nconst paginas = [];\nlet errorDescarga = '';\nconst txtPortada = limpiar(portada.data);\nif (!txtPortada && portada.error) errorDescarga = portada.error;\npaginas.push({ url: escuela.url, texto: txtPortada });\n\nrespuestas.forEach((r, i) => {\n  const p = pedidas[i] || {};\n  if (p.duplicado) return;\n  paginas.push({ url: p.url, texto: limpiar(r.data) });\n});\n\nlet total = 0;\nconst partes = [];\nconst usadas = [];\nfor (const p of paginas) {\n  if (!p.texto) continue;\n  let t = sinRepetidas(p.texto).slice(0, MAX_POR_PAGINA);\n  if (!t) continue;\n  if (total + t.length > MAX_TOTAL) t = t.slice(0, Math.max(0, MAX_TOTAL - total));\n  if (!t) break;\n  partes.push(`\\n### PÁGINA: ${p.url}\\n${t}`);\n  usadas.push(p.url);\n  total += t.length;\n}\n\nconst contenido = partes.join('\\n');\nreturn [{\n  json: {\n    url: escuela.url,\n    dominio: escuela.dominio,\n    lote: escuela.lote,\n    contenido,\n    caracteres: contenido.length,\n    paginas_analizadas: usadas.join(' | '),\n    tiene_contenido: contenido.replace(/### PÁGINA:.*\\n/g, '').trim().length > 300,\n    error_descarga: errorDescarga,\n  },\n}];\n"
       },
       "id": "0adb0b5f-b518-4eb5-acc9-ab2d276bcb2c",
       "name": "Unir contenido",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1340,
+        2060,
         200
       ]
     },
@@ -207,7 +334,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        1560,
+        2260,
         200
       ]
     },
@@ -229,7 +356,7 @@
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
       "position": [
-        1800,
+        2480,
         100
       ],
       "retryOnFail": true,
@@ -250,7 +377,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
       "typeVersion": 1,
       "position": [
-        1800,
+        2480,
         320
       ]
     },
@@ -263,7 +390,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2080,
+        2760,
         200
       ]
     },
@@ -301,7 +428,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1,
       "position": [
-        2300,
+        2980,
         200
       ]
     },
@@ -511,6 +638,57 @@
       ]
     },
     "Descargar portada": {
+      "main": [
+        [
+          {
+            "node": "Revisar portada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revisar portada": {
+      "main": [
+        [
+          {
+            "node": "¿Reintentar con Jina?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Reintentar con Jina?": {
+      "main": [
+        [
+          {
+            "node": "Portada vía Jina",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Portada final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Portada vía Jina": {
+      "main": [
+        [
+          {
+            "node": "Portada final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Portada final": {
       "main": [
         [
           {

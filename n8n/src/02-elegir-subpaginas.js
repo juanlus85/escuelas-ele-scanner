@@ -16,8 +16,9 @@ const REGLAS = [
 const EXCLUIR = /\.(jpe?g|png|gif|svg|webp|ico|pdf|zip|rar|docx?|xlsx?|pptx?|mp4|mp3|avi|css|js|xml|json)(\?|$)|\/(wp-content|wp-json|wp-admin|feed|tag|author|category|cart|carrito|checkout|login|my-account|mi-cuenta|cdn-cgi)(\/|$)|\/(19|20)\d\d\/\d\d\/|[?&](replytocom|share|add-to-cart)=/i;
 
 const escuela = $('Bucle escuelas').first().json;
-const resp = $input.first().json;
+const resp = $input.first().json; // viene de "Portada final"
 const html = typeof resp.data === 'string' ? resp.data : '';
+const usarJina = resp.via === 'jina';
 const max = Math.max(1, Number(escuela.max_paginas) || 8) - 1;
 
 const base = parseUrl(escuela.url);
@@ -62,8 +63,8 @@ puntuadas.sort((a, b) => b.p - a.p || a.url.length - b.url.length);
 const elegidas = puntuadas.filter((x) => x.p > 0).slice(0, max);
 if (!elegidas.length) {
   // Sin subpáginas: devolvemos la portada marcada como duplicada para que el flujo continúe
-  return [{ json: { url: escuela.url, fetch_url: escuela.fetch_url, duplicado: true } }];
+  return [{ json: { url: escuela.url, fetch_url: escuela.url, duplicado: true } }];
 }
 return elegidas.map((x) => ({
-  json: { url: x.url, fetch_url: escuela.usar_jina ? 'https://r.jina.ai/' + x.url : x.url, duplicado: false },
+  json: { url: x.url, fetch_url: usarJina ? 'https://r.jina.ai/' + x.url : x.url, duplicado: false },
 }));
