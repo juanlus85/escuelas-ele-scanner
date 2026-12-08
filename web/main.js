@@ -117,8 +117,8 @@ function mensaje(el, texto, ok) {
   el.textContent = texto;
 }
 
-async function enviar(urls, usarJina) {
-  const r = await api('/api/escanear', { method: 'POST', body: JSON.stringify({ urls, usar_jina: usarJina }) });
+async function enviar(urls) {
+  const r = await api('/api/escanear', { method: 'POST', body: JSON.stringify({ urls }) });
   await cargarLotes();
   pintarPendientes();
   programarRefresco();
@@ -132,7 +132,7 @@ $('#btn-enviar').addEventListener('click', async () => {
   const btn = $('#btn-enviar');
   btn.disabled = true;
   try {
-    const r = await enviar(urls, $('#usar-jina').checked);
+    const r = await enviar(urls);
     let t = `Enviadas ${r.enviadas} URLs a n8n. Irán apareciendo en la tabla.`;
     if (r.descartadas && r.descartadas.length) t += ` Descartadas: ${r.descartadas.length}.`;
     mensaje(msg, t, true);
@@ -216,7 +216,7 @@ $('#sinresp-lista').addEventListener('click', async (e) => {
   const r = e.target.dataset.reintentar;
   const q = e.target.dataset.quitar;
   try {
-    if (r) { await enviar([r], $('#usar-jina').checked); mensaje($('#msg-envio'), `Reenviada ${r}.`, true); }
+    if (r) { await enviar([r]); mensaje($('#msg-envio'), `Reenviada ${r}.`, true); }
     if (q) await quitarPendientes([q]);
   } catch (err) { mensaje($('#msg-envio'), err.message, false); }
 });
@@ -237,7 +237,7 @@ $('#sinresp-reintentar').addEventListener('click', async () => {
   const urls = estado.sinRespuesta || [];
   if (!urls.length) return;
   try {
-    await enviar(urls, $('#usar-jina').checked);
+    await enviar(urls);
     mensaje($('#msg-envio'), `Reenviadas ${urls.length} URLs a n8n.`, true);
   } catch (err) { mensaje($('#msg-envio'), err.message, false); }
 });
@@ -434,7 +434,7 @@ $('#ficha-reanalizar').addEventListener('click', async () => {
   const f = estado.actual;
   if (!f) return;
   try {
-    await enviar([f.url], $('#usar-jina').checked);
+    await enviar([f.url]);
     mensaje($('#msg-envio'), `Reenviada ${f.url} a n8n.`, true);
     cerrarFicha();
   } catch (e) { alert(e.message); }

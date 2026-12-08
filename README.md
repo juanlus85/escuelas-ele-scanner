@@ -89,7 +89,7 @@ npm start              # http://localhost:3000
 
 - **URLs:** pega una por línea. Con o sin `https://`, se normalizan y se quitan los duplicados.
 - **CSV:** se detectan las URLs de cualquier columna.
-- **Modo lector (Jina):** úsalo para las webs hechas con JavaScript (Wix, React…) que salen como *Sin contenido*. Descarga las páginas a través de `r.jina.ai`, que es gratuito con límite de unas 20 peticiones por minuto sin clave.
+- **Modo lector (Jina):** es automático. Si la portada da error, apenas tiene texto o muestra un captcha, n8n la vuelve a descargar a través de `r.jina.ai` (gratuito, unas 20 peticiones por minuto sin clave).
 - Cada escuela tarda entre **30 y 90 s**. La web muestra cuántas siguen en proceso y se actualiza sola cada 15 s.
 - En la **ficha** de cada escuela (haz clic en la fila) ves todos los campos, la tabla de precios, los campos nuevos que añadas y las páginas analizadas. También puedes *Volver a analizar* o *Borrar*.
 - **Exportar CSV** descarga las filas filtradas, separadas por `;` y con codificación UTF-8 para Excel.
@@ -125,6 +125,6 @@ Cada escuela consume aproximadamente entre 10.000 y 20.000 tokens de entrada.
 ## 6. Limitaciones conocidas
 
 - Los **PDF** (folletos de precios) no se leen.
-- Algunas webs bloquean robots (Cloudflare). Saldrán como *Sin contenido*; prueba el modo Jina.
+- Algunas webs bloquean robots (Cloudflare). Si ni siquiera Jina puede leerlas, saldrán como *Sin contenido*.
 - La IA solo extrae lo que está escrito en las páginas descargadas. Si un dato está en una página que no se eligió, sube `MAX_PAGINAS` o añade palabras clave en `REGLAS`.
 - La contraseña es corta: la web bloquea durante 10 minutos tras 5 intentos fallidos. Usa siempre HTTPS.
